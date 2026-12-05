@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "context-hygiene"
-version = "0.1.0"
+version = "0.2.0"
 description = "Cut prompt-cache waste across Claude Code, Codex, and Antigravity without downgrading models — via Turn-1 X-ray, safe archival, non-blocking hooks, and 1-command rollback."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -52,6 +52,7 @@ include = [
     "/tests",
     "/README.md",
     "/README.ko.md",
+    "/CHANGELOG.md",
     "/LICENSE",
 ]
 exclude = [

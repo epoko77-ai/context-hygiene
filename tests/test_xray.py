@@ -37,11 +37,41 @@ class TestXray(unittest.TestCase):
             (ag_dir / "used-agent.md").write_text("---\nname: used-agent\ndescription: Used\n---\n", encoding="utf-8")
             (ag_dir / "unused-agent.md").write_text("---\nname: unused-agent\ndescription: Unused\n---\n", encoding="utf-8")
 
-            # Session log showing Skill(used-skill) & Agent(used-agent) + Turn-1 attachments
+            # Codex remote plugin pack
+            cpack = home / ".codex" / "plugins" / "cache" / "curated" / "google-drive" / "0.1.0" / "skills" / "gdrive-read"
+            cpack.mkdir(parents=True)
+            (cpack / "SKILL.md").write_text("---\nname: gdrive-read\n---\n", encoding="utf-8")
+
+            # Heavy enabled Vercel plugin + matching Next project
+            (home / "my-next-app").mkdir()
+            (home / "my-next-app" / "next.config.ts").write_text("export default {};\n", encoding="utf-8")
+            p_install = home / ".claude" / "plugins" / "cache" / "vercel" / "1.0.0"
+            for i in range(10):
+                sd = p_install / "skills" / f"vskill-{i}"
+                sd.mkdir(parents=True)
+                (sd / "SKILL.md").write_text("---\nname: v\ndescription: verbose vercel skill\n---\n", encoding="utf-8")
+            (home / ".claude" / "settings.json").write_text(
+                json.dumps({"enabledPlugins": {"vercel-plugin@mkt": True}}),
+                encoding="utf-8",
+            )
+            (home / ".claude" / "plugins" / "installed_plugins.json").write_text(
+                json.dumps({"plugins": {"vercel-plugin@mkt": [{"installPath": str(p_install)}]}}),
+                encoding="utf-8",
+            )
+
+            # Session log showing Skill(used-skill), Agent(used-agent), one used MCP and one 0-call MCP
             log_lines = [
                 {
                     "type": "attachment",
-                    "attachment": {"type": "deferred_tools_delta", "addedNames": ["Read", "mcp__demo__fetch"]},
+                    "attachment": {
+                        "type": "deferred_tools_delta",
+                        "addedNames": [
+                            "Read",
+                            "mcp__used_srv__fetch",
+                            "mcp__idle_srv__ping",
+                            "mcp__idle_srv__list",
+                        ],
+                    },
                 },
                 {
                     "timestamp": "2026-11-10T00:00:00Z",
@@ -51,6 +81,7 @@ class TestXray(unittest.TestCase):
                         "content": [
                             {"type": "tool_use", "name": "Skill", "input": {"skill": "used-skill"}},
                             {"type": "tool_use", "name": "Agent", "input": {"subagent_type": "used-agent"}},
+                            {"type": "tool_use", "name": "mcp__used_srv__fetch", "input": {}},
                         ],
                     },
                 },
@@ -70,7 +101,15 @@ class TestXray(unittest.TestCase):
             self.assertTrue(by_ag["unused-agent.md"]["archive_candidate"])
 
             self.assertEqual(res["latest_turn1"]["turn1_actual_tokens"], 21005)
-            self.assertEqual(res["latest_turn1"]["deferred_tools_total"], 2)
+            self.assertEqual(res["latest_turn1"]["deferred_tools_total"], 4)
+
+            unused_prefixes = [m["prefix"] for m in res["unused_mcp_connectors"]]
+            self.assertEqual(unused_prefixes, ["idle_srv"])
+
+            self.assertEqual(res["codex_remote_plugins"], [{"plugin": "google-drive", "skills": 1}])
+            rec = res["recommendations"]
+            self.assertIn("--disable-plugin vercel-plugin@mkt", rec["suggested_apply_cmd"])
+            self.assertIn("--keep-plugin-in ~/my-next-app", rec["suggested_apply_cmd"])
 
 
 if __name__ == "__main__":

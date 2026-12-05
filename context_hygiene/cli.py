@@ -12,6 +12,7 @@ from . import __version__
 from .audit import format_audit_report, run_audit
 from .control import apply_hygiene, get_status, install_skill, restore_item, rollback
 from .hook import main_hook
+from .report import format_scorecard
 from .utils import parse_since, resolve_home
 from .xray import format_xray_report, run_xray
 
@@ -24,6 +25,13 @@ def _build_parser() -> argparse.ArgumentParser:
     ap.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
     sub = ap.add_subparsers(dest="cmd", required=True)
 
+    # scan (hero command: audit + xray + one-screen scorecard)
+    p_sc = sub.add_parser("scan", help="Run audit + Turn-1 X-ray and print a one-screen scorecard.")
+    p_sc.add_argument("--since", help="Start date YYYY-MM-DD (local time).")
+    p_sc.add_argument("--days", type=int, default=None, help="Lookback window in days (default: 30).")
+    p_sc.add_argument("--json", action="store_true", help="Output combined JSON.")
+    p_sc.add_argument("--home", help="Override home directory.")
+
     # audit
     p_aud = sub.add_parser("audit", help="Aggregate token & prompt-cache usage across Claude, Codex, and agy.")
     p_aud.add_argument("--since", help="Start date YYYY-MM-DD (local time).")
@@ -35,6 +43,7 @@ def _build_parser() -> argparse.ArgumentParser:
     p_xr = sub.add_parser("xray", help="Inspect Turn-1 payload bloat and zero-call skills/agents/plugins.")
     p_xr.add_argument("--since", help="Start date YYYY-MM-DD (local time).")
     p_xr.add_argument("--days", type=int, default=None, help="Lookback window in days (default: 30).")
+    p_xr.add_argument("--card", action="store_true", help="Also print the one-screen ASCII scorecard.")
     p_xr.add_argument("--json", action="store_true", help="Output raw JSON.")
     p_xr.add_argument("--home", help="Override home directory.")
 
@@ -97,6 +106,16 @@ def main(argv: Optional[List[str]] = None) -> int:
 
     home = resolve_home(getattr(args, "home", None))
 
+    if args.cmd == "scan":
+        cutoff = parse_since(args.since, args.days)
+        audit_data = run_audit(home, cutoff)
+        xray_data = run_xray(home, cutoff)
+        if args.json:
+            print(json.dumps({"audit": audit_data, "xray": xray_data}, indent=2, ensure_ascii=False))
+        else:
+            print(format_scorecard(audit_data, xray_data))
+        return 0
+
     if args.cmd == "audit":
         cutoff = parse_since(args.since, args.days)
         data = run_audit(home, cutoff)
@@ -113,6 +132,9 @@ def main(argv: Optional[List[str]] = None) -> int:
             print(json.dumps(data, indent=2, ensure_ascii=False))
         else:
             print(format_xray_report(data))
+            if args.card:
+                print("")
+                print(format_scorecard(run_audit(home, cutoff), data))
         return 0
 
     if args.cmd == "apply":

@@ -125,6 +125,7 @@ def _inspect_latest_turn1(fpath: Optional[Path]) -> Dict[str, Any]:
                             deferred_by_prefix[pref] += 1
                         result["deferred_tools_total"] = len(names)
                         result["deferred_tools_by_prefix"] = dict(deferred_by_prefix.most_common(12))
+                        result["deferred_tools_all_prefixes"] = dict(deferred_by_prefix)
                     elif atp == "agent_listing_delta":
                         result["agent_listing_count"] = len(att.get("addedTypes") or [])
                         result["agent_listing_tokens"] = est_tokens(line)
@@ -224,6 +225,84 @@ def _detect_vercel_projects(home: Path) -> List[str]:
     return found
 
 
+def _inspect_mcp_connectors(latest_t1: Dict[str, Any], tool_calls: Counter) -> List[Dict[str, Any]]:
+    prefixes = latest_t1.get("deferred_tools_all_prefixes") or latest_t1.get("deferred_tools_by_prefix") or {}
+    rows: List[Dict[str, Any]] = []
+    for pref, tcount in prefixes.items():
+        if pref == "builtin" or pref.startswith("plugin_"):
+            continue
+        needle = f"mcp__{pref}__"
+        calls = sum(v for k, v in tool_calls.items() if k.startswith(needle) or k == pref)
+        rows.append({"prefix": pref, "tools": int(tcount), "calls": int(calls), "unused": calls == 0})
+    rows.sort(key=lambda r: (-r["tools"], r["prefix"]))
+    return rows
+
+
+def _inspect_codex_remote_plugins(home: Path) -> List[Dict[str, Any]]:
+    cache_dir = home / ".codex" / "plugins" / "cache"
+    if not cache_dir.exists():
+        return []
+    grouped: Dict[str, List[str]] = {}
+    for sk in glob.glob(str(cache_dir / "**" / "SKILL.md"), recursive=True):
+        p = Path(sk)
+        try:
+            rel_parts = p.relative_to(cache_dir).parts
+        except ValueError:
+            continue
+        # Layout: <marketplace>/<plugin_dir>/.../skills/<skill_name>/SKILL.md
+        plugin_dir = rel_parts[1] if len(rel_parts) >= 2 else rel_parts[0]
+        skill_dir = p.parent.name
+        grouped.setdefault(plugin_dir, []).append(skill_dir)
+
+    rows: List[Dict[str, Any]] = []
+    for pdir, skills in grouped.items():
+        label = pdir
+        if pdir.startswith("app-") and skills:
+            first_prefix = skills[0].split("-")[0]
+            if first_prefix:
+                label = f"{first_prefix} ({pdir[:10]}...)"
+        rows.append({"plugin": label, "skills": len(skills)})
+    rows.sort(key=lambda r: (-r["skills"], r["plugin"]))
+    return rows
+
+
+def build_suggested_apply_cmd(xray_data: Dict[str, Any], home: Path) -> Dict[str, Any]:
+    """Build copy-pasteable dry-run and apply commands tailored to scan findings."""
+    disable_plugins: List[str] = []
+    for p in xray_data.get("plugins") or []:
+        if not p.get("enabled"):
+            continue
+        heavy = p.get("skills", 0) >= 10 or p.get("frontmatter_tokens", 0) >= 5000
+        unused = p.get("skill_calls", 0) == 0 and p.get("mcp_calls", 0) == 0 and (p.get("skills", 0) + p.get("agents", 0)) > 0
+        if heavy or unused:
+            disable_plugins.append(str(p["id"]))
+
+    keep_projects: List[str] = []
+    if any("vercel" in pid.lower() for pid in disable_plugins):
+        for proj_str in (xray_data.get("detected_next_vercel_projects") or [])[:2]:
+            proj = Path(proj_str)
+            try:
+                rel = proj.relative_to(home)
+                keep_projects.append(f"~/{rel}")
+            except ValueError:
+                keep_projects.append(proj_str)
+
+    parts = ["context-hygiene apply"]
+    for pid in disable_plugins:
+        parts.append(f"--disable-plugin {pid}")
+    for kp in keep_projects:
+        parts.append(f"--keep-plugin-in {kp}")
+
+    apply_cmd = " ".join(parts)
+    dry_cmd = apply_cmd.replace("context-hygiene apply", "context-hygiene apply --dry-run", 1)
+    return {
+        "disable_plugins": disable_plugins,
+        "keep_plugin_in": keep_projects,
+        "suggested_dry_run_cmd": dry_cmd,
+        "suggested_apply_cmd": apply_cmd,
+    }
+
+
 def run_xray(home: Path, cutoff: datetime.datetime, keep_skills: Optional[Set[str]] = None) -> Dict[str, Any]:
     """Run static + empirical Turn-1 bloat X-ray and identify safe archive candidates."""
     keep_set = set(DEFAULT_KEEP_SKILLS)
@@ -319,8 +398,11 @@ def run_xray(home: Path, cutoff: datetime.datetime, keep_skills: Optional[Set[st
         agy_skills_count = sum(1 for p in g_skills.iterdir() if not p.name.startswith(".") and (p / "SKILL.md").exists())
 
     latest_t1 = _inspect_latest_turn1(usage["latest_main_file"])
+    mcp_connectors = _inspect_mcp_connectors(latest_t1, tool_calls)
+    unused_mcp = [m for m in mcp_connectors if m["unused"] and m["tools"] > 0]
+    codex_remote = _inspect_codex_remote_plugins(home)
 
-    return {
+    result: Dict[str, Any] = {
         "since": cutoff.isoformat(),
         "claude_skills": {
             "total": len(skill_rows),
@@ -337,12 +419,17 @@ def run_xray(home: Path, cutoff: datetime.datetime, keep_skills: Optional[Set[st
             "rows": agent_rows,
         },
         "plugins": plugins,
+        "mcp_connectors": mcp_connectors,
+        "unused_mcp_connectors": unused_mcp,
+        "codex_remote_plugins": codex_remote,
         "top_memory_md": mem_rows[:5],
         "codex_local_skills": codex_skills_count,
         "agy_local_skills": agy_skills_count,
         "latest_turn1": latest_t1,
         "detected_next_vercel_projects": _detect_vercel_projects(home),
     }
+    result["recommendations"] = build_suggested_apply_cmd(result, home)
+    return result
 
 
 def format_xray_report(data: Dict[str, Any]) -> str:
@@ -361,6 +448,12 @@ def format_xray_report(data: Dict[str, Any]) -> str:
             lines.append(
                 f"  - [{st:3s}] {p['id']}: skills={p['skills']} agents={p['agents']} fm~{p['frontmatter_tokens']:,} tok | used: skill={p['skill_calls']} mcp={p['mcp_calls']}"
             )
+    unused_mcp = data.get("unused_mcp_connectors") or []
+    if unused_mcp:
+        tot_t = sum(m["tools"] for m in unused_mcp)
+        names = ", ".join(f"{m['prefix']}({m['tools']})" for m in unused_mcp[:6])
+        lines.append(f"Unused External MCP Connectors ({len(unused_mcp)}, {tot_t} tools, 0 calls): {names}")
+        lines.append("  -> Disable unused connectors in Claude app -> Settings -> Connectors")
     lt = data.get("latest_turn1") or {}
     if lt.get("turn1_actual_tokens"):
         lines.append(
@@ -370,6 +463,17 @@ def format_xray_report(data: Dict[str, Any]) -> str:
         mem_s = ", ".join(f"{m['project'][:28]}(~{m['tokens']:,}t)" for m in data["top_memory_md"][:3])
         lines.append(f"Largest MEMORY.md: {mem_s}")
     lines.append(f"Other global skills: Codex={data['codex_local_skills']}, Antigravity(agy)={data['agy_local_skills']}")
+    codex_remote = data.get("codex_remote_plugins") or []
+    if codex_remote:
+        cr_s = ", ".join(f"{r['plugin']}({r['skills']})" for r in codex_remote[:6])
+        lines.append(f"Codex Remote Plugin Skill Packs: {cr_s}")
+        lines.append("  -> Disable unused packs in Codex app -> Plugins")
     if data["detected_next_vercel_projects"]:
         lines.append(f"Detected Next/Vercel projects (for local plugin scoping): {len(data['detected_next_vercel_projects'])}")
+    rec = data.get("recommendations") or {}
+    if rec.get("suggested_dry_run_cmd"):
+        lines.append("")
+        lines.append("Next Step (copy-paste):")
+        lines.append(f"  Preview : {rec['suggested_dry_run_cmd']}")
+        lines.append(f"  Apply   : {rec['suggested_apply_cmd']}")
     return "\n".join(lines)
