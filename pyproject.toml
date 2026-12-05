@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "context-hygiene"
+version = "0.1.0"
+description = "Cut prompt-cache waste across Claude Code, Codex, and Antigravity without downgrading models — via Turn-1 X-ray, safe archival, non-blocking hooks, and 1-command rollback."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "Seunghyun Lee", email = "epoko@nate.com" }]
+keywords = [
+    "claude-code",
+    "codex",
+    "antigravity",
+    "prompt-caching",
+    "tokens",
+    "context-window",
+    "cli",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Environment :: Console",
+    "Intended Audience :: Developers",
+    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.9",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Software Development :: Quality Assurance",
+    "Topic :: Utilities",
+]
+
+[project.urls]
+Homepage = "https://github.com/epoko77-ai/context-hygiene"
+Repository = "https://github.com/epoko77-ai/context-hygiene"
+Issues = "https://github.com/epoko77-ai/context-hygiene/issues"
+
+[project.scripts]
+context-hygiene = "context_hygiene.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["context_hygiene"]
+
+[tool.hatch.build.targets.sdist]
+include = [
+    "/context_hygiene",
+    "/rules",
+    "/skill",
+    "/tests",
+    "/README.md",
+    "/README.ko.md",
+    "/LICENSE",
+]
+exclude = [
+    "**/__pycache__",
+    "**/*.pyc",
+]
