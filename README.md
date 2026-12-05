@@ -6,8 +6,14 @@
 
 [![CI](https://github.com/epoko77-ai/context-hygiene/actions/workflows/ci.yml/badge.svg)](https://github.com/epoko77-ai/context-hygiene/actions/workflows/ci.yml)
 [![Python 3.9+](https://img.shields.io/badge/python-3.9+-blue.svg)](https://www.python.org/downloads/)
-[![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#quickstart)
+[![Dependencies: Zero](https://img.shields.io/badge/dependencies-zero-brightgreen.svg)](#10-second-read-only-scan-no-install)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+
+<p align="center">
+  <img src="assets/demo.gif" alt="context-hygiene 24s demo" width="840" />
+  <br />
+  <sub>24s walkthrough · <a href="https://github.com/epoko77-ai/context-hygiene/releases/tag/v0.2.0">Download 1080p MP4 from v0.2.0 Release</a></sub>
+</p>
 
 ---
 

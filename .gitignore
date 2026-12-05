@@ -10,3 +10,6 @@ build/
 venv/
 .DS_Store
 *.bak
+demo-video/
+promo/
+

@@ -4,6 +4,12 @@
 
 [English](README.md) · **한국어**
 
+<p align="center">
+  <img src="assets/demo.gif" alt="context-hygiene 24초 시범 영상" width="840" />
+  <br />
+  <sub>24초 시범 영상 · <a href="https://github.com/epoko77-ai/context-hygiene/releases/tag/v0.2.0">v0.2.0 릴리스에서 1080p MP4 다운로드</a></sub>
+</p>
+
 ---
 
 ## 설치 없이 10초 만에 스캔 (`scan`)
