@@ -19,7 +19,7 @@
 
 ## 10-Second Read-Only Scan (No Install)
 
-Run one command to X-ray your last 30 days across **Claude Code, Codex CLI, and Antigravity (`agy`)**:
+Run one command to X-ray your last 30 days across **Claude Code, Codex CLI, and Antigravity (`agy`)**—measuring both long-session drift and Turn-1 bloat *(first-turn baseline overhead: unused skills, plugins, and MCP tool schemas loaded before your very first message)*:
 
 ```bash
 uvx --from git+https://github.com/epoko77-ai/context-hygiene.git context-hygiene scan --days 30
@@ -61,9 +61,9 @@ Next Step (copy-paste):
 
 Prompt cache hit rates of 95%+ are **not** the bug—cached reads are ~90% cheaper than uncached input. The real cost explosion comes from:
 
-1. **Turn-1 Context Bloat**: Unused global skills, custom agents, MCP connectors, and heavy plugins silently re-read on every single API turn.
+1. **Turn-1 Context Bloat** *(first-turn baseline overhead — everything loaded into the model's context before you even send your first prompt)*: Unused global skills, custom agents, MCP connectors, and heavy plugins silently re-read on every single API turn.
 2. **$O(N^2)$ Ultra-Long Sessions**: Running 250–2,000 tool calls at 400K–960K context multiplies every stray kilobyte by hundreds of turns.
-3. **The Heavy-Skill Paradox**: Ironically, verbose "token-saving" `SKILL.md` files add to the exact Turn-1 bloat they claim to solve.
+3. **The Heavy-Skill Paradox**: Ironically, verbose "token-saving" `SKILL.md` files add to the exact Turn-1 bloat *(first-turn baseline weight)* they claim to solve.
 
 `context-hygiene` is a **practical, deterministic power-user utility** (zero LLM calls, zero external dependencies) that isolates those bottlenecks while preserving 100% of your model quality:
 
@@ -95,7 +95,7 @@ Prompt cache hit rates of 95%+ are **not** the bug—cached reads are ~90% cheap
 | Copy-paste personalized `apply` generator | No | No | **Yes** |
 | Safe archive + external symlink protection | No | No | **Yes** |
 | Non-blocking boundary hook (0 context cost) | No | No | **Yes** |
-| Adds Turn-1 overhead itself | None | High | **~63 tok wrapper** |
+| Adds Turn-1 overhead itself *(extra prompt weight on every first turn)* | None | High | **~63 tok wrapper** |
 | 1-command byte-for-byte rollback | N/A | N/A | **Yes** |
 
 ---
