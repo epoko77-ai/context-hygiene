@@ -1,7 +1,7 @@
 ---
 name: context-hygiene
 description: Audit Turn-1 context bloat and prompt cache reads across Claude Code, Codex, and Antigravity, safely archive unused globals, and install non-blocking boundary guards with 1-command rollback.
-version: 0.2.0
+version: 0.2.1
 ---
 
 # context-hygiene
