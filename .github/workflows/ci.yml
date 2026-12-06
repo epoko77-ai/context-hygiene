@@ -20,3 +20,28 @@ jobs:
         run: python -m unittest discover -s tests -v
       - name: Run hook self-test
         run: python -m context_hygiene hook self-test
+
+  installed-wheel:
+    # Unit tests import the source tree, which hides packaging gaps (v0.2.0 shipped a wheel
+    # without rules/, so `apply` crashed mid-way and `rollback` could not undo it).
+    # This job builds the wheel from the sdist, installs it, and exercises it from outside the repo.
+    runs-on: ubuntu-24.04
+    strategy:
+      matrix:
+        python-version: ["3.9", "3.12"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python-version }}
+      - name: Build sdist + wheel
+        run: |
+          python -m pip install --upgrade build
+          python -m build --outdir dist
+      - name: Install wheel into a clean venv
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install dist/*.whl
+      - name: apply -> rollback smoke test on the installed copy
+        working-directory: ${{ runner.temp }}
+        run: '"$RUNNER_TEMP/venv/bin/python" -I "$GITHUB_WORKSPACE/tests/smoke_installed.py"'

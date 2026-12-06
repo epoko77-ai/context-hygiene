@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "context-hygiene"
-version = "0.2.0"
+version = "0.2.1"
 description = "Cut prompt-cache waste across Claude Code, Codex, and Antigravity without downgrading models — via Turn-1 X-ray, safe archival, non-blocking hooks, and 1-command rollback."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -43,6 +43,12 @@ context-hygiene = "context_hygiene.cli:main"
 
 [tool.hatch.build.targets.wheel]
 packages = ["context_hygiene"]
+
+# Runtime data used by `apply` (rules) and `install-skill` (SKILL.md). They live at the
+# repository root for readability; ship them inside the package so installed copies work.
+[tool.hatch.build.targets.wheel.force-include]
+"rules" = "context_hygiene/_data/rules"
+"skill/SKILL.md" = "context_hygiene/_data/skill/SKILL.md"
 
 [tool.hatch.build.targets.sdist]
 include = [

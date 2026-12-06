@@ -4,8 +4,81 @@ import os
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
-from context_hygiene.control import apply_hygiene, get_status, install_skill, restore_item, rollback
+from context_hygiene import control
+from context_hygiene.control import apply_hygiene, get_status, install_skill, load_rule_text, restore_item, rollback
+
+CUTOFF = datetime.datetime(2026, 11, 1, 0, 0, tzinfo=datetime.timezone.utc)
+
+
+def _make_home_with_dead_items(home: Path) -> None:
+    sk = home / ".claude" / "skills" / "dead-skill"
+    sk.mkdir(parents=True)
+    (sk / "SKILL.md").write_text("---\nname: dead-skill\ndescription: Unused\n---\n", encoding="utf-8")
+    ag = home / ".claude" / "agents"
+    ag.mkdir(parents=True)
+    (ag / "dead-agent.md").write_text("---\nname: dead-agent\ndescription: Unused\n---\n", encoding="utf-8")
+
+
+class TestApplyFailureSafety(unittest.TestCase):
+    """apply must either change nothing, or leave a manifest that rollback can fully undo."""
+
+    def _assert_untouched(self, home: Path) -> None:
+        self.assertTrue((home / ".claude" / "skills" / "dead-skill" / "SKILL.md").exists())
+        self.assertTrue((home / ".claude" / "agents" / "dead-agent.md").exists())
+        self.assertFalse((home / ".claude" / "skills-archive").exists())
+        self.assertFalse((home / ".claude" / "agents-archive").exists())
+        self.assertFalse((home / ".ai-rules" / "backups").exists())
+
+    def test_missing_rule_file_aborts_before_any_move(self) -> None:
+        # Simulates the v0.2.0 wheel, which shipped without rules/.
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            _make_home_with_dead_items(home)
+            with mock.patch.object(control, "_resource_path", side_effect=FileNotFoundError("rules missing")):
+                with self.assertRaises(FileNotFoundError):
+                    apply_hygiene(home, CUTOFF, install_hook=False)
+                with self.assertRaises(FileNotFoundError):
+                    apply_hygiene(home, CUTOFF, install_hook=False, dry_run=True)
+            self._assert_untouched(home)
+
+    def test_malformed_settings_aborts_before_any_move(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            _make_home_with_dead_items(home)
+            (home / ".claude" / "settings.json").write_text("{not json", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                apply_hygiene(home, CUTOFF, install_hook=False)
+            self._assert_untouched(home)
+
+    def test_failure_after_moves_is_fully_rolled_back(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            _make_home_with_dead_items(home)
+            settings = home / ".claude" / "settings.json"
+            orig_settings = '{"enabledPlugins": {"a@b": true}}\n'
+            settings.write_text(orig_settings, encoding="utf-8")
+
+            with mock.patch.object(control, "_upsert_marked_rule", side_effect=RuntimeError("boom")):
+                with self.assertRaises(RuntimeError):
+                    apply_hygiene(home, CUTOFF, disable_plugins=["a@b"])
+            # Moves happened before the crash ...
+            self.assertTrue((home / ".claude" / "skills-archive" / "dead-skill").exists())
+            self.assertTrue((home / ".claude" / "agents-archive" / "dead-agent.md").exists())
+
+            # ... and rollback latest undoes all of them.
+            rb = rollback(home, "latest")
+            self.assertEqual(rb["restored_skills"], 1)
+            self.assertEqual(rb["restored_agents"], 1)
+            self.assertTrue((home / ".claude" / "skills" / "dead-skill" / "SKILL.md").exists())
+            self.assertTrue((home / ".claude" / "agents" / "dead-agent.md").exists())
+            self.assertEqual(settings.read_text(encoding="utf-8"), orig_settings)
+
+    def test_bundled_data_files_resolve(self) -> None:
+        self.assertIn("Context Hygiene", load_rule_text("en"))
+        self.assertIn("컨텍스트 위생", load_rule_text("ko"))
+        self.assertTrue(control._resource_path("skill", "SKILL.md").is_file())
 
 
 class TestControl(unittest.TestCase):
@@ -107,6 +180,21 @@ class TestControl(unittest.TestCase):
             self.assertTrue((ag_dir / "dead-agent.md").exists())
             self.assertFalse((home / ".codex" / "AGENTS.md").exists())
             self.assertFalse((home / ".gemini" / "config" / "GEMINI.md").exists())
+            self.assertFalse((home / ".ai-rules" / "context-hygiene.md").exists())
+
+    def test_rollback_restores_preexisting_shared_rule(self) -> None:
+        with tempfile.TemporaryDirectory() as td:
+            home = Path(td)
+            shared = home / ".ai-rules" / "context-hygiene.md"
+            shared.parent.mkdir(parents=True)
+            custom = "## My own hygiene notes\n- keep this exactly\n"
+            shared.write_text(custom, encoding="utf-8")
+
+            apply_hygiene(home, CUTOFF, lang="ko", archive_unused=False, install_hook=False)
+            self.assertIn("컨텍스트 위생", shared.read_text(encoding="utf-8"))
+
+            rollback(home, "latest")
+            self.assertEqual(shared.read_text(encoding="utf-8"), custom)
 
     def test_install_skill_targets(self) -> None:
         with tempfile.TemporaryDirectory() as td:
